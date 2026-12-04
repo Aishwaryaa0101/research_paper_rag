@@ -82,7 +82,6 @@ research-paper-rag/
 - How embeddings turn text into numbers so search works by meaning, not exact words
 - What top-k retrieval is and how distance scores rank results
 - How prompt rules keep an LLM grounded in retrieved context
-- Keeping API keys out of code and out of Git
 
 ## Next steps
 
