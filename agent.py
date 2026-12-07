@@ -32,15 +32,40 @@ Message: {question}"""
     return "DIRECT" if "DIRECT" in decision else "SEARCH"
 
 # ---------- AGENT 2: QUERY REWRITER ----------
-def rewriter_agent(question):
+def rewriter_agent(question, failed_query=None):
     """Turn the user's question into a clear search query."""
+    retry_note = ""
+    if failed_query:
+        retry_note = f"""The previous search query "{failed_query}" found nothing useful.
+Write a DIFFERENT query using other words or related terms."""
     prompt = f"""You improve search queries for a research-paper search engine.
 Rewrite the user's question into one clear, specific search query.
 Keep the original meaning. Fix spelling. Add useful technical keywords if they help.
+{retry_note}
 Reply with ONLY the rewritten query, nothing else.
 
 Question: {question}"""
     return ask_gemini(prompt)
+
+# ---------- AGENT 3: GRADER ----------
+def grader_agent(question, chunks):
+    """Return the positions of the chunks that really help answer the question."""
+    numbered = "\n\n".join(f"[{i+1}]\n{c}" for i, c in enumerate(chunks))
+    prompt = f"""You check whether text chunks are relevant to a question.
+
+Question: {question}
+
+Chunks:
+{numbered}
+
+Reply with ONLY the numbers of the relevant chunks, separated by commas (for example: 1,3).
+If none are relevant, reply with NONE."""
+    reply = ask_gemini(prompt)
+    keep = []
+    for part in reply.replace(" ", "").split(","):
+        if part.isdigit() and 1 <= int(part) <= len(chunks):
+            keep.append(int(part) - 1)
+    return keep
 
 # ---------- TOOL: search the papers ----------
 def retrieve(question):
@@ -86,11 +111,27 @@ while True:
     print(f"[Router] decision: {route}")
 
     if route == "SEARCH":
+        # try 1: rewrite, search, grade
         search_query = rewriter_agent(question)
         print(f"[Rewriter] search query: {search_query}")
         chunks, sources = retrieve(search_query)
-        
-        print("\nAnswer:\n" + answer_from_papers(question, chunks, sources))
-        print("\nSources used:", ", ".join(sorted(set(sources))))
+        keep = grader_agent(question, chunks)
+        print(f"[Grader] relevant chunks: {len(keep)} of {len(chunks)}")
+
+        # try 2: if nothing useful, rewrite differently and search again
+        if not keep:
+            search_query = rewriter_agent(question, failed_query=search_query)
+            print(f"[Rewriter] retry query: {search_query}")
+            chunks, sources = retrieve(search_query)
+            keep = grader_agent(question, chunks)
+            print(f"[Grader] relevant chunks: {len(keep)} of {len(chunks)}")
+
+        if keep:
+            good_chunks = [chunks[i] for i in keep]
+            good_sources = [sources[i] for i in keep]
+            print("\nAnswer:\n" + answer_from_papers(question, good_chunks, good_sources))
+            print("\nSources used:", ", ".join(sorted(set(good_sources))))
+        else:
+            print("\nAnswer:\nI couldn't find this in the papers, even after searching twice.")
     else:
         print("\nAnswer:\n" + answer_directly(question))
