@@ -31,6 +31,16 @@ Message: {question}"""
     decision = ask_gemini(prompt).upper()
     return "DIRECT" if "DIRECT" in decision else "SEARCH"
 
+# ---------- AGENT 2: QUERY REWRITER ----------
+def rewriter_agent(question):
+    """Turn the user's question into a clear search query."""
+    prompt = f"""You improve search queries for a research-paper search engine.
+Rewrite the user's question into one clear, specific search query.
+Keep the original meaning. Fix spelling. Add useful technical keywords if they help.
+Reply with ONLY the rewritten query, nothing else.
+
+Question: {question}"""
+    return ask_gemini(prompt)
 
 # ---------- TOOL: search the papers ----------
 def retrieve(question):
@@ -76,7 +86,10 @@ while True:
     print(f"[Router] decision: {route}")
 
     if route == "SEARCH":
-        chunks, sources = retrieve(question)
+        search_query = rewriter_agent(question)
+        print(f"[Rewriter] search query: {search_query}")
+        chunks, sources = retrieve(search_query)
+        
         print("\nAnswer:\n" + answer_from_papers(question, chunks, sources))
         print("\nSources used:", ", ".join(sorted(set(sources))))
     else:
